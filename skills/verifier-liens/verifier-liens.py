@@ -20,7 +20,7 @@ RACINE = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else
                          os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 ORG = 'https://github.com/labatailledefrance/'
 # Dépôt GitHub -> dossier local
-DEPOTS = {'documentation': 'documentation', 'prototypes': 'prototypes', 'agent': '.claude', '.github': '.github',
+DEPOTS = {'documentation': 'documentation', 'prototypes': 'prototypes', 'agent': '.claude', '.github': '.github', 'website': 'website',
           **{d: d for d in ('beta1-common', 'beta1-server', 'beta1-client', 'beta1-datachain', 'beta1-assets',
                             'beta1-helm')}}
 LIEN = re.compile(r'\[([^\]]*)\]\(([^)\s]+)\)')
