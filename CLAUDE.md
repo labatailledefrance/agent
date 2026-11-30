@@ -25,7 +25,7 @@
 - `prototypes/` : prototypes techniques jetables, un sous-dossier par prototype ; la liste (P-00 à P-26) est dans `prototypes/README.md` ; P-24 à P-26 restent en local, non versionnés : leurs enseignements vont dans `OPEN-PROBLEMS.md`. Pour en démarrer un : skill `nouveau-prototype`.
 - `documentation/developpement/DEVELOPPEMENT.md` : dépôts du code, standard, pipelines, déploiement.
 - Code de la beta 1, sur l'architecture de P-24 (un dépôt chacun) :
-  - `.github/` : CONTRIBUTING, SECURITY, modèles d'issues, **workflows réutilisables** (rust, securite, codeql, dco, image, chart, binaire), tagués (v2.1.0) et épinglés par SHA dans chaque dépôt ;
+  - `.github/` : CONTRIBUTING, SECURITY, modèles d'issues, **workflows réutilisables** (rust, securite, codeql, dco, image, chart, binaire), tagués (v2.2.0) et épinglés par SHA dans chaque dépôt ;
   - `beta1-common/` : bibliothèque partagée (geo, codec, protocol et handshake sur FINGERPRINT calculé par `build.rs`, rng, format des tiles et du graphe routier ; bientôt types du catalogue), fuzzée ; les autres dépôts l'épinglent sur un même tag ;
   - `beta1-server/` : serveur Bevy sans rendu à 20 Hz, WebSocket, `--determinism` vérifié en CI à 1 et 16 threads ; plugins par domaine, contenu de base en mod `base` dans `mods/base/` (à poser, E-02, F-01, F-03) ;
   - `beta1-client/` : client natif Linux (Bevy, Vulkan), binaire signé publié en release sur un tag ;
