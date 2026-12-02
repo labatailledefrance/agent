@@ -34,7 +34,6 @@
   - `beta1-helm/` : chart `game`, installé sur srv (namespace `labatailledefrance`).
 - `website/` : site vitrine (Vite, React, TypeScript ; polices VT323 et Jersey 10 (titres) depuis Google Fonts), publié par la CI sur GitHub Pages au domaine racine `labatailledefrance.fr` ; `srv.labatailledefrance.fr` porte le serveur et ses données (`/ws`, `/tiles/`, `/assets/`, `/publications.json`), le reste renvoie au site, qui propose le téléchargement du client.
 - `data/` : données brutes (`sources/`) et générées (`generated/`), non versionnées.
-- `assets/` : anciens assets de P-24 et P-25, hors dépôt, lus par ces seuls prototypes ; remplacés par le manifeste de `beta1-assets` (`assets telecharger` les retrouve).
 - `.worktrees/` : copies de travail (git worktrees) des sessions parallèles, une par session et par dépôt (voir « Travail en parallèle »).
 
 La racine du projet n'est **pas** un dépôt git ; ne pas l'initialiser. Chaque sous-dossier versionné est un dépôt **public** de l'organisation, du même nom (`.claude/` est [`labatailledefrance/agent`](https://github.com/labatailledefrance/agent)). Le `README.md` de la racine et `BETA1.md` ne sont dans aucun dépôt.
