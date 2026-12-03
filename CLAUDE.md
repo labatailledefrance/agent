@@ -34,7 +34,7 @@
   - `beta1-helm/` : chart `game`, installé sur srv (namespace `labatailledefrance`).
 - `website/` : site vitrine (Vite, React, TypeScript ; polices VT323 et Jersey 10 (titres) depuis Google Fonts), publié par la CI sur GitHub Pages au domaine racine `labatailledefrance.fr` ; `srv.labatailledefrance.fr` porte le serveur et ses données (`/ws`, `/tiles/`, `/assets/`, `/publications.json`), le reste renvoie au site, qui propose le téléchargement du client.
 - `data/` : données brutes (`sources/`) et générées (`generated/`), non versionnées.
-- `.worktrees/` : copies de travail (git worktrees) des sessions parallèles, une par session et par dépôt (voir « Travail en parallèle »).
+- `.worktrees/` : copies de travail (git worktrees), une par dépôt (voir « Façon de travailler »).
 
 La racine du projet n'est **pas** un dépôt git ; ne pas l'initialiser. Chaque sous-dossier versionné est un dépôt **public** de l'organisation, du même nom (`.claude/` est [`labatailledefrance/agent`](https://github.com/labatailledefrance/agent)). Le `README.md` de la racine et `BETA1.md` ne sont dans aucun dépôt.
 
@@ -45,24 +45,16 @@ La racine du projet n'est **pas** un dépôt git ; ne pas l'initialiser. Chaque 
 - **`main` protégée partout** (ruleset « main protégée ») : une branche par changement, `git commit -s -S` (Signed-off-by et signature), PR, CI verte, fusion en **squash** (`gh pr merge --squash`, GitHub signe le commit). **Jamais de push direct sur `main`**, documentation comprise.
 - Les workflows des contributeurs extérieurs attendent une approbation.
 
-## Travail en parallèle
+## Façon de travailler
 
-Quatre sessions de Claude Code travaillent en même temps, lancées depuis la racine et nommées `agent0` à `agent3` ; elles se parlent par messages (`ListAgents`, `SendMessage`). Chacune a son domaine :
+Une seule session de Claude Code, lancée depuis la racine, travaille sur tous les dépôts.
 
-| Session | Dépôts | Seule à |
-|---|---|---|
-| `agent0` | `beta1-server`, `beta1-common` | taguer `beta1-common` (protocole, formats, fingerprint) |
-| `agent1` | `beta1-client` | taguer une release du client |
-| `agent2` | `beta1-datachain`, `beta1-assets` | |
-| `agent3` | `documentation`, `prototypes`, `agent` (`.claude/`), `.github`, `beta1-helm`, `website` | déployer sur srv (`helm upgrade`), et seulement sur demande de l'utilisateur |
-
-- **Domaines** : on ne modifie que ses propres dépôts ; pour un changement ailleurs, écrire au propriétaire ce qu'il faut et pourquoi. Une demande d'un autre agent dans son domaine se traite comme une tâche de la beta 1, sauf décision de conception, déploiement ou action irréversible : celles-là reviennent à l'utilisateur.
-- **Worktrees** : ne jamais travailler dans les clones de la racine, qui restent sur `main` (lecture, `jouer.sh`). Chaque session a les siens dans `.worktrees/<session>/<dépôt>` (`git -C <dépôt> fetch && git -C <dépôt> worktree add ../.worktrees/agentN/<dépôt> -b <branche> origin/main`), gardés d'une tâche à l'autre pour garder leur `target/` (`git switch -c <branche> origin/main`) ; jamais dans le scratchpad, vidé au redémarrage.
-- **`BETA1.md`** est le tableau commun : avant de commencer une tâche, ajouter « (en cours : agentN) » à sa ligne ; à la fin, cocher et retirer la mention. Toujours par Edit, jamais réécrit en entier.
-- **Quand écrire** : à chaque événement qui touche un autre domaine : tag de `beta1-common` (version, ce qui change, fingerprint ou non), fusion qui oblige un autre à suivre, changement demandé dans un autre domaine, déploiement prévu (le monde repart de zéro). Première ligne autonome (« [common] v0.31.0 tagué, fingerprint changé : … »).
-- **Pas de bavardage** : chaque message réveille son destinataire et consomme des jetons ; ni accusé de réception ni remerciement, on ne répond qu'à une question ; pour attendre qu'un autre ait fini, `notify_when_idle`, jamais de relance.
-- **Protocole** : serveur et client avancent ensemble : `agent0` tague `beta1-common` et prévient `agent1` ; les deux PR sont fusionnées, puis déployées ensemble avec une release du client.
-- **Machine partagée** : serveur de jeu local de `agentN` sur le port 7430 + N, données sur 8010 + N ; `CARGO_BUILD_JOBS=6` (quatre sessions sur 16 threads et 32 Go). Chaque commit demande un contact sur la YubiKey : le moins de commits possible.
+- **Worktrees** : ne jamais travailler dans les clones de la racine, qui restent sur `main` (lecture, `jouer.sh`). Un worktree par dépôt dans `.worktrees/<dépôt>` (`git -C <dépôt> fetch && git -C <dépôt> worktree add ../.worktrees/<dépôt> -b <branche> origin/main`), gardé d'une tâche à l'autre pour garder son `target/` (`git switch -c <branche> origin/main`) ; jamais dans le scratchpad, vidé au redémarrage.
+- **`BETA1.md`** : à la fin d'une tâche, cocher sa ligne et y noter ce qui reste. Toujours par Edit, jamais réécrit en entier.
+- **Protocole** : serveur et client avancent ensemble : un tag de `beta1-common` qui change le fingerprint impose de suivre dans le serveur et le client ; les deux PR sont fusionnées, puis déployées ensemble avec une release du client.
+- **Déploiement** sur srv (`helm upgrade`) **seulement sur demande de l'utilisateur** : le monde repart de zéro.
+- **Essais locaux** : serveur de jeu sur le port 7425, données sur 8000 (`jouer.sh --local`).
+- Chaque commit demande un contact sur la YubiKey : le moins de commits possible.
 
 ## Règles du code (beta 1)
 
