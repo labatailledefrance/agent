@@ -35,7 +35,6 @@
   - `beta1-editor/` : éditeur de scénario (Bevy, egui) : on pose les objets du catalogue sur le relief, il écrit le TOML du scénario d'un mod ; embarque le client comme bibliothèque (module `hote`, `Mode::Editeur`), se connecte au serveur de jeu ; binaire signé publié en release sur un tag, proposé sur le site (page Contribuer) ; en local, `editer.sh` à la racine (hors dépôt : serveur de jeu et données en local sur le mod du fichier).
 - `website/` : site vitrine (Vite, React, TypeScript ; polices VT323 et Jersey 10 (titres) depuis Google Fonts), publié par la CI sur GitHub Pages au domaine racine `labatailledefrance.fr` ; `srv.labatailledefrance.fr` porte le serveur et ses données (`/ws`, `/tiles/`, `/assets/`, `/publications.json`), le reste renvoie au site, qui propose le téléchargement du client et de l'éditeur de scénario.
 - `data/` : données brutes (`sources/`) et générées (`generated/`), non versionnées.
-- `.worktrees/` : anciennes copies de travail (git worktrees), abandonnées : on travaille dans les clones de la racine (voir « Façon de travailler »).
 
 La racine du projet n'est **pas** un dépôt git ; ne pas l'initialiser. Chaque sous-dossier versionné est un dépôt **public** de l'organisation, du même nom (`.claude/` est [`labatailledefrance/agent`](https://github.com/labatailledefrance/agent)). Le `README.md` de la racine et `BETA1.md` ne sont dans aucun dépôt.
 
@@ -43,14 +42,14 @@ La racine du projet n'est **pas** un dépôt git ; ne pas l'initialiser. Chaque 
 
 - Organisation **`labatailledefrance`** (via `gh`). Les dépôts y sont créés **au besoin**.
 - **Commits signés** avec la YubiKey de l'utilisateur (clé GPG `E9F8ED1DC0CD00CE`, configuration globale `commit.gpgsign = true`) : ne jamais désactiver la signature dans un dépôt. Chaque commit demande le PIN ou un contact sur la clé ; si la signature échoue, s'arrêter et prévenir l'utilisateur, sans commiter en clair.
-- **`main` protégée partout** (ruleset « main protégée ») : une branche par changement, `git commit -s -S` (Signed-off-by et signature), PR, CI verte, fusion en **squash** (`gh pr merge --squash`, GitHub signe le commit). **Jamais de push direct sur `main`**, documentation comprise.
+- **`main` protégée partout** (ruleset « main protégée ») : une branche par changement, `git commit -s -S` (Signed-off-by et signature), PR, CI verte, fusion en **squash** (`gh pr merge --squash`, GitHub signe le commit), qui supprime la branche sur GitHub (« Automatically delete head branches », à activer sur tout nouveau dépôt). **Jamais de push direct sur `main`**, documentation comprise.
 - Les workflows des contributeurs extérieurs attendent une approbation.
 
 ## Façon de travailler
 
 Une seule session de Claude Code, lancée depuis la racine, travaille sur tous les dépôts.
 
-- **Clones de la racine** : tout le travail se fait dans les clones de la racine (`<dépôt>/`), une branche par changement (`git -C <dépôt> switch -c <branche> origin/main`) ; **pas de worktree**, ne pas utiliser `.worktrees/` ; jamais dans le scratchpad, vidé au redémarrage. `jouer.sh` et `editer.sh` prennent la branche en cours des clones.
+- **Clones de la racine** : tout le travail se fait dans les clones de la racine (`<dépôt>/`), une branche par changement (`git -C <dépôt> switch -c <branche> origin/main`) ; **pas de worktree** ; jamais dans le scratchpad, vidé au redémarrage. `jouer.sh` et `editer.sh` prennent la branche en cours des clones.
 - **Clones à jour** : toujours garder les clones de la racine à jour, **toutes les branches** : chaque branche distante a sa branche locale, avancée sur elle ; une branche dont la PR est fusionnée est **supprimée en local**. `.claude/scripts/clones-a-jour.sh` (`-n` : simulation) au début de chaque tâche, avant de créer une branche et après chaque fusion (repasser d'abord sur `main`) ; il ne force rien : une branche qu'il signale (divergée, bloquée par des changements locaux, sans PR fusionnée à sa tête) se règle avec l'utilisateur, sans rien écraser.
 - **`BETA1.md`** : à la fin d'une tâche, cocher sa ligne et y noter ce qui reste. Toujours par Edit, jamais réécrit en entier.
 - **Protocole** : serveur et client avancent ensemble : un tag de `beta1-common` qui change le fingerprint impose de suivre dans le serveur et le client ; les deux PR sont fusionnées, puis déployées ensemble avec une release du client. L'éditeur (`beta1-editor`) passe ensuite à ce client (PR, puis release).
