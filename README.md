@@ -27,5 +27,6 @@ Claude Code lit `.claude/CLAUDE.md` comme instructions du projet, et charge les 
   - [verifier-liens](skills/verifier-liens/SKILL.md) : vérifier liens, ancres et URL entre dépôts ;
   - [nouveau-prototype](skills/nouveau-prototype/SKILL.md) : démarrer et terminer un prototype, avec son [modèle](skills/nouveau-prototype/modele/).
 - Agent [relecteur-coherence](agents/relecteur-coherence.md) : chercher, en lecture seule, ce qui contredit encore des décisions récentes.
+- [scripts/clones-a-jour.sh](scripts/clones-a-jour.sh) : mettre à jour les clones de l'espace de travail, toutes branches comprises.
 
 Un skill ou un agent n'entre ici que s'il sert régulièrement : chacun coûte du contexte.
