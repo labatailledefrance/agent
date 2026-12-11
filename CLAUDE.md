@@ -32,7 +32,7 @@
   - `beta1-datachain/` : chaîne de données, portée de P-07 et P-26 : tiles, graphe routier, carte, lieux, météo ; lancée en Job `datachain` (et CronJob `meteo`) par le chart `game` ;
   - `beta1-assets/` : manifeste des assets tiers (lockfile : URL, SHA-256, licence) et outil `assets` (téléchargement, vérification, conversion : Blender pour les maillages, Rust pour le reste), portés de P-24 à P-26 ; lancé en Job `assets` par le chart `game` ; le manifeste deviendra l'`assets.toml` du mod `base` (F-03) ;
   - `beta1-helm/` : chart `game`, installé sur srv (namespace `labatailledefrance`).
-  - `beta1-editor/` : éditeur de scénario (Bevy, egui) : on pose les objets du catalogue sur le relief, il écrit le TOML du scénario d'un mod ; embarque le client comme bibliothèque (module `hote`, `Mode::Editeur`), se connecte au serveur de jeu ; une archive signée par système (Linux, Windows, macOS) publiée en release sur un tag, proposé sur le site (page Contribuer) ; en local, `editer.sh` à la racine (hors dépôt : serveur de jeu et données en local sur le mod du fichier).
+  - `beta1-editor/` : éditeur de scénario (Bevy, egui) : on pose les objets du catalogue sur le relief, il écrit le TOML du scénario d'un mod ; embarque le client comme bibliothèque (module `hote`, `Mode::Editeur`), se connecte au serveur de jeu ; une archive signée par système (Linux, Windows, macOS) publiée en release sur un tag, proposé sur le site (page Contribuer) ; `editer.sh` à la racine (hors dépôt) lance la dernière release vérifiée avec le catalogue de srv.
 - `website/` : site vitrine (Vite, React, TypeScript ; polices VT323 et Jersey 10 (titres) depuis Google Fonts), publié par la CI sur GitHub Pages au domaine racine `labatailledefrance.fr` ; `srv.labatailledefrance.fr` porte le serveur et ses données (`/ws`, `/tiles/`, `/assets/`, `/publications.json`), le reste renvoie au site, qui propose le téléchargement du client et de l'éditeur de scénario.
 - `data/` : données brutes (`sources/`) et générées (`generated/`), non versionnées.
 
@@ -49,12 +49,12 @@ La racine du projet n'est **pas** un dépôt git ; ne pas l'initialiser. Chaque 
 
 Une seule session de Claude Code, lancée depuis la racine, travaille sur tous les dépôts.
 
-- **Clones de la racine** : tout le travail se fait dans les clones de la racine (`<dépôt>/`), une branche par changement (`git -C <dépôt> switch -c <branche> origin/main`) ; **pas de worktree** ; jamais dans le scratchpad, vidé au redémarrage. `jouer.sh` et `editer.sh` prennent la branche en cours des clones.
+- **Clones de la racine** : tout le travail se fait dans les clones de la racine (`<dépôt>/`), une branche par changement (`git -C <dépôt> switch -c <branche> origin/main`) ; **pas de worktree** ; jamais dans le scratchpad, vidé au redémarrage. `demo.sh` prend la branche en cours des clones de `beta1-server` et `beta1-client`.
 - **Clones à jour** : toujours garder les clones de la racine à jour, **toutes les branches** : chaque branche distante a sa branche locale, avancée sur elle ; une branche dont la PR est fusionnée est **supprimée en local**. `.claude/scripts/clones-a-jour.sh` (`-n` : simulation) au début de chaque tâche, avant de créer une branche et après chaque fusion (repasser d'abord sur `main`) ; il ne force rien : une branche qu'il signale (divergée, bloquée par des changements locaux, sans PR fusionnée à sa tête) se règle avec l'utilisateur, sans rien écraser.
 - **`BETA1.md`** : à la fin d'une tâche, cocher sa ligne et y noter ce qui reste. Toujours par Edit, jamais réécrit en entier.
 - **Protocole** : serveur et client avancent ensemble : un tag de `beta1-common` qui change le fingerprint impose de suivre dans le serveur et le client ; les deux PR sont fusionnées, puis déployées ensemble avec une release du client. L'éditeur (`beta1-editor`) passe ensuite à ce client (PR, puis release).
 - **Déploiement** sur srv (`helm upgrade`) **seulement sur demande de l'utilisateur** : le monde repart de zéro.
-- **Essais locaux** : serveur de jeu sur le port 7425, données sur 8000 (`jouer.sh --local`).
+- **Essais locaux** : serveur de jeu sur le port 7425, données sur 8000 (`demo.sh` à la racine, hors dépôt : scénario `roscanvel` par défaut, météo calme, 9 décembre 2026 à 13 h, `--vitesse N`) ; `jouer.sh` lance la dernière release du client contre srv.
 - Chaque commit demande un contact sur la YubiKey : le moins de commits possible.
 
 ## Règles du code (beta 1)
