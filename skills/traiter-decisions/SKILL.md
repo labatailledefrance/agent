@@ -19,6 +19,7 @@ Fiche / - Question ?: Réponse
 2. **Ajuster le reste de la fiche** pour qu'il ne contredise plus la décision (Identité, Mobilité, Besoins logistiques…).
 3. **Reporter la règle** dans le document transverse concerné si elle dépasse une seule unité ou un seul lieu : `SYSTEMES.md`, `ZOMBIES.md`, `CONSTRUCTIONS.md`, `RESOURCES.md`, `UNITS.md`, `LOCATIONS.md`. Une décision structurante va aussi dans `.claude/CLAUDE.md` (section *Décisions structurantes*), en une ligne, avec son identifiant.
 4. **Chercher les conséquences** ailleurs : grep des mots-clés de la décision (termes, noms d'unités, identifiants) dans `documentation/`, `prototypes/README.md` et les README des prototypes concernés. Corriger ce qui contredit ; noter ce qui demande une nouvelle décision.
+5. **Reporter dans `BETA1.md`** (racine, hors dépôt) : une décision qui demande du travail y ajoute sa ligne, courte, dans le domaine qui convient, avec sa référence (identifiant ou fiche) ; une décision qui en remplace une autre corrige ou retire la ligne de l'ancienne.
 
 ## Règles de rédaction
 
