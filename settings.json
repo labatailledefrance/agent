@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/scripts/verifier-revue-pr.py\"",
+            "timeout": 20,
+            "statusMessage": "Revue d'analyse de la PR…"
+          }
+        ]
+      }
+    ]
+  }
+}
