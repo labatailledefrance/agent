@@ -4,7 +4,8 @@
     cd <dépôt> && python3 ../.claude/scripts/controles.py [base]     # base : origin/main par défaut
 
 Sur les fichiers `.rs` changés depuis la base : imports qui ne servent pas (hors de leur module d'essais compris),
-types du projet employés sans être importés (rust-analyzer se tait sur `Type::Variante`), `Default` dérivé ou appelé
+types du projet employés sans être importés (rust-analyzer se tait sur `Type::Variante`), types privés dans la
+signature d'une fonction qui ne l'est pas (`private_interfaces`), `Default` dérivé ou appelé
 sur un type qui n'en a pas (rust-analyzer se tait sur les traits), types trop complexes
 (`type_complexity`, seuil 250), plus de 7 paramètres (`too_many_arguments`),
 `Some(x).filter(|_| …)` (`some_filter`). Approximatif : un trait importé pour ses méthodes est signalé à tort.
@@ -108,6 +109,18 @@ def inconnus(source, projet):
         employes = {a or b for a, b in EMPLOI.findall(bout)}
         trouves |= {n for n in employes if n in projet and n not in connus}
     return trouves
+
+
+def prives(source):
+    """Types privés du fichier dans la signature d'une de ses fonctions `pub`, alias compris : (ligne, message)."""
+    code = re.sub(r"//[^\n]*", lambda m: " " * len(m.group(0)), source)
+    caches = set(re.findall(r"^(?:struct|enum) ([A-Z]\w*)", code, re.M))
+    for nom, corps in re.findall(r"^type ([A-Z]\w*)[^=;]*=(.*?);$", code, re.M | re.S):
+        if caches & set(re.findall(r"\w+", corps)):
+            caches.add(nom)
+    for m in re.finditer(r"^pub(?:\([^)]*\))? (?:const )?fn (\w+)([^{;]*)", code, re.M):
+        for nom in sorted(caches & set(re.findall(r"\w+", m.group(2)))):
+            yield code.count("\n", 0, m.start()) + 1, f"{m.group(1)} : {nom} est plus privé qu'elle"
 
 
 def sans_defaut():
@@ -252,8 +265,8 @@ def main():
             print(f"{nom}{ou} : import inutile ? {importe}")
         for inconnu in sorted(inconnus(source, projet) - inconnus(ancienne, projet)):
             print(f"{nom} : type jamais importé ? {inconnu}")
-        admises = {message for _, message in [*refus(ancienne), *defauts(ancienne, sans)]}
-        for ligne, message in [*refus(source), *defauts(source, sans)]:
+        admises = {message for _, message in [*refus(ancienne), *defauts(ancienne, sans), *prives(ancienne)]}
+        for ligne, message in [*refus(source), *defauts(source, sans), *prives(source)]:
             if message not in admises:
                 print(f"{nom}:{ligne} {message}")
 
