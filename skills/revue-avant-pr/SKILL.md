@@ -15,7 +15,7 @@ Depuis la racine, la branche commitée ou non :
 analyse/target/release/analyse revue <dépôt> -o /tmp/revue.md
 ```
 
-(`cargo build --release` dans `analyse/` si le binaire manque ou date.) La commande réindexe le dépôt si besoin, puis rend :
+(Si le binaire manque ou date, prendre celui que la CI d'`analyse` publie, rien ne se compile en local : `gh run list -R labatailledefrance/analyse --branch main -L 1`, puis `gh run download <run> -R labatailledefrance/analyse -n analyse-linux-x86_64 -D analyse/target/release`, et `chmod +x`.) La commande réindexe le dépôt si besoin, puis rend :
 
 - les fichiers et fonctions touchés, avec leur taille et le nombre de PR passées sur chaque fichier ;
 - les fonctions touchées au-delà du seuil d'`analyse.toml` ;
