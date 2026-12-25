@@ -17,6 +17,8 @@ import sys
 
 SEUIL_TYPE = 250
 PARAMETRES = 7
+# Type de retour : jusqu'au corps ; un `;` entre crochets donne la longueur d'un tableau.
+RETOUR = re.compile(r"\s*->\s*((?:\[(?:[^\[\]]|\[[^\[\]]*\])*\]|[^{;\[])*?)(?:\bwhere\b|\{|;)", re.S)
 JETON = re.compile(r"\s+|'[A-Za-z_]\w*(?!')|->|::|\w+|.", re.S)
 
 
@@ -175,6 +177,8 @@ class Complexite:
             self.type(n)
             if self.courant() == ",":
                 self.i += 1
+            while self.courant() == ";" or (self.i > avant and self.jetons[self.i - 1] == ";"):
+                self.i += 1  # longueur d'un tableau : pas un type
             if self.i == avant:  # jeton que cette grammaire ne connaît pas : passer, jamais boucler
                 self.i += 1
         self.i += 1
@@ -239,7 +243,7 @@ def refus(source):
         fin = fin_de_parenthese(source, m.end() - 1)
         parametres = decouper(source[m.end() : fin])
         types = [t for t in map(type_du_parametre, parametres) if t]
-        retour = re.match(r"\s*->\s*([^{;]*?)(?:\bwhere\b|\{|;)", source[fin + 1 : fin + 500], re.S)
+        retour = RETOUR.match(source[fin + 1 : fin + 500])
         if retour:
             types.append(retour.group(1))
         if "type_complexity" not in avant:
