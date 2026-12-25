@@ -12,6 +12,10 @@ cache="${XDG_CACHE_HOME:-$HOME/.cache}/labatailledefrance-outils"
 copie="$cache/$nom"
 mkdir -p "$copie"
 rsync -a --delete --exclude .git --exclude target --exclude cache "$depot/" "$copie/" || exit 2
+# Dépôts voisins dont il dépend par chemin, le temps d'une série : à jour eux aussi.
+sed -n 's/.*path *= *"\.\.\/\([^"\/]*\)".*/\1/p' "$depot/Cargo.toml" | sort -u | while read -r voisin; do
+  rsync -a --delete --exclude .git --exclude target --exclude cache "$depot/../$voisin/" "$cache/$voisin/"
+done
 grep -rl --include='*.rs' '#\[cfg(test)\]\|#\[test\]' "$copie" |
   xargs -r sed -i 's/#\[cfg(test)\]/#[allow(dead_code)]/; s/#\[test\]/#[allow(dead_code)]/'
 chaine="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$copie/rust-toolchain.toml")"

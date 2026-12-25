@@ -4,7 +4,9 @@
     cd <dépôt> && python3 ../.claude/scripts/controles.py [base]     # base : origin/main par défaut
 
 Sur les fichiers `.rs` changés depuis la base : imports qui ne servent pas (hors de leur module d'essais compris),
-types trop complexes (`type_complexity`, seuil 250), plus de 7 paramètres (`too_many_arguments`),
+types du projet employés sans être importés (rust-analyzer se tait sur `Type::Variante`), `Default` dérivé ou appelé
+sur un type qui n'en a pas (rust-analyzer se tait sur les traits), types trop complexes
+(`type_complexity`, seuil 250), plus de 7 paramètres (`too_many_arguments`),
 `Some(x).filter(|_| …)` (`some_filter`). Approximatif : un trait importé pour ses méthodes est signalé à tort.
 """
 import pathlib
@@ -65,6 +67,78 @@ def inutiles(source):
                 if not re.search(rf"\b{re.escape(nom)}\b", reste):
                     trouves.add((ou, nom))
     return trouves
+
+
+DEFINITION = re.compile(r"\b(?:struct|enum|trait|type|union|const|static) ([A-Z]\w*)")
+EMPLOI = re.compile(r"(?<![\w:.])([A-Z]\w*)(?=\s*::)|(?:(?<!:):|&|<|->)\s*(?:mut |'\w+ )*([A-Z]\w*)\b(?!\s*=)")
+
+
+def definis():
+    """Types publics du dépôt et de la bibliothèque commune."""
+    noms = set()
+    for racine in ("src", "../beta1-common/src"):
+        for f in pathlib.Path(racine).rglob("*.rs"):
+            noms.update(re.findall(r"\bpub(?:\([^)]*\))? (?:struct|enum|trait|type) ([A-Z]\w*)", f.read_text(encoding="utf-8")))
+    return noms - {"Result", "Option", "Box", "Vec", "String"}
+
+
+def importes(code):
+    """Noms que ce bout de code définit, importe ou prend en générique."""
+    connus = set(DEFINITION.findall(code))
+    for u in re.finditer(r"^ *(?:pub(?:\([^)]*\))? )?use ([^;]+);", code, re.M):
+        connus.update(feuilles(re.sub(r"\s+", " ", u.group(1))))
+    for generiques in re.findall(r"(?:fn \w+|impl|struct \w+|enum \w+|trait \w+|type \w+)<([^>]*)", code):
+        connus.update(re.findall(r"\b[A-Z]\w*", generiques.split("where")[0]) if ":" in generiques else generiques.split(","))
+    return {c.strip() for c in connus}
+
+
+def inconnus(source, projet):
+    """Types du projet que le code d'un fichier, puis ses essais, emploient sans les définir ni les importer ; `super::*`
+    donne aux essais ce que le code connaît."""
+    code = re.sub(r"//[^\n]*", "", source)
+    code = re.sub(r'"(?:[^"\\]|\\.)*"', '""', code)
+    essais = re.search(r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))? )?mod \w+ \{", code)
+    parties = [code[: essais.start()], code[essais.end() :]] if essais else [code]
+    trouves, connus = set(), set()
+    for rang, bout in enumerate(parties):
+        connus |= importes(bout)
+        globs = re.findall(r"\buse ((?:super|crate)[\w:]*)::\*", bout)
+        if [g for g in globs if rang == 0 or g != "super"]:
+            break
+        employes = {a or b for a, b in EMPLOI.findall(bout)}
+        trouves |= {n for n in employes if n in projet and n not in connus}
+    return trouves
+
+
+def sans_defaut():
+    """Types du dépôt et de la bibliothèque commune qui n'ont pas de valeur par défaut."""
+    definis, avec = set(), set()
+    for racine in ("src", "../beta1-common/src"):
+        for f in pathlib.Path(racine).rglob("*.rs"):
+            code = re.sub(r"//[^\n]*", "", f.read_text(encoding="utf-8"))
+            for attributs, nom in re.findall(r"((?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))? )?(?:struct|enum) ([A-Z]\w*)", code):
+                definis.add(nom)
+                if re.search(r"\bDefault\b", attributs):
+                    avec.add(nom)
+            avec.update(re.findall(r"\bDefault for ([A-Z]\w*)", code))
+    return definis - avec - {"Arc", "Mutex", "Instant"}
+
+
+def defauts(source, sans):
+    """`derive(Default)` dont un champ n'en a pas, et `Type::default()` d'un type qui n'en a pas : (ligne, message)."""
+    code = re.sub(r"//[^\n]*", lambda m: " " * len(m.group(0)), source)
+    structures = r"#\[derive\([^)]*\bDefault\b[^)]*\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))? )?struct (\w+)[^{;(]*([{(])"
+    for m in re.finditer(structures, code):
+        fermante = "}" if m.group(2) == "{" else ")"
+        corps = code[m.end() : code.find("\n}" if fermante == "}" else ");", m.end())]
+        for champ in decouper(corps):
+            type_ = type_du_parametre(champ) if fermante == "}" else re.sub(r"^\s*pub(\([^)]*\))? ", "", champ)
+            for nom in re.findall(r"^[\s(\[]*(?:\w+::)*([A-Z]\w*)", type_ or ""):
+                if nom in sans:
+                    yield code.count("\n", 0, m.start()) + 1, f"{m.group(1)} : Default, mais {nom} n'en a pas"
+    for m in re.finditer(r"\b([A-Z]\w*)::default\(\)", code):
+        if m.group(1) in sans:
+            yield code.count("\n", 0, m.start()) + 1, f"{m.group(1)}::default() n'existe pas"
 
 
 class Complexite:
@@ -168,6 +242,7 @@ def refus(source):
 
 def main():
     base = sys.argv[1] if len(sys.argv) > 1 else "origin/main"
+    projet, sans = definis(), sans_defaut()
     noms = git("diff", "--name-only", base).split() + git("ls-files", "-o", "--exclude-standard").split()
     for nom in sorted(n for n in set(noms) if n.endswith(".rs") and pathlib.Path(n).exists()):
         source = pathlib.Path(nom).read_text(encoding="utf-8")
@@ -175,8 +250,10 @@ def main():
         ancienne = git("show", f"{base}:{nom}")
         for ou, importe in sorted(inutiles(source) - inutiles(ancienne)):
             print(f"{nom}{ou} : import inutile ? {importe}")
-        admises = {message for _, message in refus(ancienne)}
-        for ligne, message in refus(source):
+        for inconnu in sorted(inconnus(source, projet) - inconnus(ancienne, projet)):
+            print(f"{nom} : type jamais importé ? {inconnu}")
+        admises = {message for _, message in [*refus(ancienne), *defauts(ancienne, sans)]}
+        for ligne, message in [*refus(source), *defauts(source, sans)]:
             if message not in admises:
                 print(f"{nom}:{ligne} {message}")
 
