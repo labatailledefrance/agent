@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Erreurs de type d'un dépôt Rust, essais unitaires compris, sans rien compiler : rust-analyzer sur une
+# copie où `#[cfg(test)]` et `#[test]` sont levés (il ignore sinon ce code). Sortie vide : aucune erreur.
+# Ne voit ni les emprunts, ni clippy, ni un trait non satisfait.
+#
+#   .claude/scripts/diagnostics.sh <dépôt> [error|warning|weak]
+set -uo pipefail
+ici="$(cd "$(dirname "$0")" && pwd)"
+depot="$(cd "$ici/../../$1" && pwd)" || exit 2
+nom="$(basename "$depot")"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/labatailledefrance-outils"
+copie="$cache/$nom"
+mkdir -p "$copie"
+rsync -a --delete --exclude .git --exclude target --exclude cache "$depot/" "$copie/" || exit 2
+grep -rl --include='*.rs' '#\[cfg(test)\]\|#\[test\]' "$copie" |
+  xargs -r sed -i 's/#\[cfg(test)\]/#[allow(dead_code)]/; s/#\[test\]/#[allow(dead_code)]/'
+chaine="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$copie/rust-toolchain.toml")"
+cd "$copie" || exit 2
+CARGO_TARGET_DIR="$depot/target" timeout 590 "$ici/doucement.sh" rustup run "$chaine" \
+  rust-analyzer -q diagnostics . --severity "${2:-error}" > "$cache/$nom.txt" 2>&1
+grep '^at crate' "$cache/$nom.txt" | sed "s/^at crate [^,]*, file .*$nom\///" | sort -u | cut -c1-420 | head -n 60

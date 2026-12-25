@@ -28,5 +28,8 @@ Claude Code lit `.claude/CLAUDE.md` comme instructions du projet, et charge les 
   - [nouveau-prototype](skills/nouveau-prototype/SKILL.md) : démarrer et terminer un prototype, avec son [modèle](skills/nouveau-prototype/modele/).
 - Agent [relecteur-coherence](agents/relecteur-coherence.md) : chercher, en lecture seule, ce qui contredit encore des décisions récentes.
 - [scripts/clones-a-jour.sh](scripts/clones-a-jour.sh) : mettre à jour les clones de l'espace de travail, toutes branches comprises, et supprimer en local les branches dont la PR est fusionnée.
+- [scripts/diagnostics.sh](scripts/diagnostics.sh), [scripts/controles.py](scripts/controles.py), [scripts/champs.py](scripts/champs.py) : contrôler un dépôt Rust sans le compiler.
+- [scripts/pile.sh](scripts/pile.sh), [scripts/pr.sh](scripts/pr.sh) : reposer une pile de branches, suivre et fusionner une PR.
+- [scripts/doucement.sh](scripts/doucement.sh) : lancer une commande lourde sans gêner la machine.
 
 Un skill ou un agent n'entre ici que s'il sert régulièrement : chacun coûte du contexte.
