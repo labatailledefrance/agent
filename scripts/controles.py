@@ -4,7 +4,8 @@
     cd <dépôt> && python3 ../.claude/scripts/controles.py [base]     # base : origin/main par défaut
 
 Sur les fichiers `.rs` changés depuis la base : imports qui ne servent pas (hors de leur module d'essais compris),
-types du projet employés sans être importés (rust-analyzer se tait sur `Type::Variante`), types privés dans la
+types du projet employés sans être importés (rust-analyzer se tait sur `Type::Variante`), modules de même
+(`module::fonction()`), types privés dans la
 signature d'une fonction qui ne l'est pas (`private_interfaces`), `Default` dérivé ou appelé
 sur un type qui n'en a pas (rust-analyzer se tait sur les traits), types trop complexes
 (`type_complexity`, seuil 250), plus de 7 paramètres (`too_many_arguments`),
@@ -111,6 +112,33 @@ def inconnus(source, projet):
         employes = {a or b for a, b in EMPLOI.findall(bout)}
         trouves |= {n for n in employes if n in projet and n not in connus}
     return trouves
+
+
+CHEMIN = re.compile(r"(?<![\w:.$'])([a-z_]\w*)::(?!<)")
+TETES = set("crate self super std core alloc str char bool f32 f64 u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize".split())
+
+
+def dependances():
+    """Crates du dépôt, telles que le code les nomme."""
+    noms = set()
+    for f in ("Cargo.toml", *map(str, pathlib.Path(".").glob("*/Cargo.toml"))):
+        texte = pathlib.Path(f).read_text(encoding="utf-8")
+        noms.update(re.findall(r'^([\w-]+)\s*=', texte, re.M))
+        noms.update(n for paire in re.findall(r'dependencies\.([\w-]+)\]|^name = "([\w-]+)"', texte, re.M) for n in paire)
+    return {n.replace("-", "_") for n in noms if n}
+
+
+def egares(source, crates):
+    """Modules nommés en tête d'un chemin sans être déclarés ni importés dans le fichier."""
+    code = re.sub(r"//[^\n]*", "", source)
+    code = re.sub(r'"(?:[^"\\]|\\.)*"', '""', code)
+    code = re.sub(r"#!?\[[^\]]*\]", "", code)
+    if re.search(r"\buse (?:super|crate)[\w:]*::\*", code.split("mod tests {")[0]):
+        return set()
+    connus = TETES | crates | set(re.findall(r"\bmod (\w+)", code))
+    for u in re.finditer(r"\buse ([^;]+);", code):
+        connus.update(feuilles(re.sub(r"\s+", " ", u.group(1))))
+    return set(CHEMIN.findall(re.sub(r"\buse [^;]+;", "", code))) - connus
 
 
 def prives(source):
@@ -259,7 +287,7 @@ def refus(source):
 
 def main():
     base = sys.argv[1] if len(sys.argv) > 1 else "origin/main"
-    projet, sans = definis(), sans_defaut()
+    projet, sans, crates = definis(), sans_defaut(), dependances()
     noms = git("diff", "--name-only", base).split() + git("ls-files", "-o", "--exclude-standard").split()
     for nom in sorted(n for n in set(noms) if n.endswith(".rs") and pathlib.Path(n).exists()):
         source = pathlib.Path(nom).read_text(encoding="utf-8")
@@ -269,6 +297,8 @@ def main():
             print(f"{nom}{ou} : import inutile ? {importe}")
         for inconnu in sorted(inconnus(source, projet) - inconnus(ancienne, projet)):
             print(f"{nom} : type jamais importé ? {inconnu}")
+        for module in sorted(egares(source, crates) - egares(ancienne, crates)):
+            print(f"{nom} : module jamais importé ? {module}")
         admises = {message for _, message in [*refus(ancienne), *defauts(ancienne, sans), *prives(ancienne)]}
         for ligne, message in [*refus(source), *defauts(source, sans), *prives(source)]:
             if message not in admises:
