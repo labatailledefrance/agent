@@ -137,9 +137,25 @@ def importes(code):
     return {c.strip() for c in connus}
 
 
-def inconnus(source, projet):
+def parent(fichier):
+    """Fichier du module d'au-dessus."""
+    dossier = fichier.parent.parent if fichier.name == "mod.rs" else fichier.parent
+    choix = [dossier.with_suffix(".rs"), dossier / "mod.rs", dossier / "lib.rs", dossier / "main.rs"]
+    return next((f for f in choix if f != fichier and f.exists()), None)
+
+
+def herites(fichier):
+    """Noms que `use super::*` donne à ce fichier : ce que le module d'au-dessus définit et importe, lui-même compris."""
+    haut = parent(fichier)
+    if haut is None:
+        return set()
+    code = re.sub(r"//[^\n]*", "", haut.read_text(encoding="utf-8")).split("#[cfg(test)]\nmod ")[0]
+    return importes(code) | (herites(haut) if re.search(r"^use super::\*;", code, re.M) else set())
+
+
+def inconnus(fichier, source, projet):
     """Types du projet que le code d'un fichier, puis ses essais, emploient sans les définir ni les importer ; `super::*`
-    donne aux essais ce que le code connaît."""
+    donne aux essais ce que le code connaît, et à un sous-module ce que connaît celui d'au-dessus."""
     code = re.sub(r"//[^\n]*", "", source)
     code = re.sub(r'"(?:[^"\\]|\\.)*"', '""', code)
     essais = re.search(r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))? )?mod \w+ \{", code)
@@ -148,8 +164,10 @@ def inconnus(source, projet):
     for rang, bout in enumerate(parties):
         connus |= importes(bout)
         globs = re.findall(r"\buse ((?:super|crate)[\w:]*)::\*", bout)
-        if [g for g in globs if rang == 0 or g != "super"]:
+        if [g for g in globs if g != "super"]:
             break
+        if rang == 0 and globs:
+            connus |= herites(fichier)
         employes = {a or b for a, b in EMPLOI.findall(bout)}
         trouves |= {n for n in employes if n in projet and n not in connus}
     return trouves
@@ -180,6 +198,19 @@ def egares(source, crates):
     for u in re.finditer(r"\buse ([^;]+);", code):
         connus.update(feuilles(re.sub(r"\s+", " ", u.group(1))))
     return set(CHEMIN.findall(re.sub(r"\buse [^;]+;", "", code))) - connus
+
+
+def absents(source):
+    """Modules `crate::module` que la crate ne déclare pas."""
+    racines = [f for f in (pathlib.Path("src/lib.rs"), pathlib.Path("src/main.rs")) if f.exists()]
+    declares = set()
+    for f in racines:
+        texte = f.read_text(encoding="utf-8")
+        declares |= set(re.findall(r"\bmod (\w+)", texte))
+        for u in re.finditer(r"\buse ([^;]+);", texte):
+            declares.update(feuilles(re.sub(r"\s+", " ", u.group(1))))
+    code = re.sub(r"//[^\n]*", "", source)
+    return set(re.findall(r"(?<!\$)\bcrate::([a-z_]\w*)::", code)) - declares if racines else set()
 
 
 def prives(source):
@@ -384,10 +415,14 @@ def main():
         ancienne = git("show", f"{base}:{nom}")
         for ou, importe in sorted(inutiles(source) - inutiles(ancienne)):
             print(f"{nom}{ou} : import inutile ? {importe}")
-        for inconnu in sorted(inconnus(source, projet) - inconnus(ancienne, projet)):
+        fichier = pathlib.Path(nom)
+        for inconnu in sorted(inconnus(fichier, source, projet) - inconnus(fichier, ancienne, projet)):
             print(f"{nom} : type jamais importé ? {inconnu}")
         for module in sorted(egares(source, crates) - egares(ancienne, crates)):
             print(f"{nom} : module jamais importé ? {module}")
+        if nom.startswith("src/"):
+            for module in sorted(absents(source) - absents(ancienne)):
+                print(f"{nom} : crate::{module} n'existe pas")
         admises = {message for _, message in [*refus(ancienne), *defauts(ancienne, sans), *prives(ancienne)]}
         for ligne, message in [*refus(source), *defauts(source, sans), *prives(source)]:
             if message not in admises:
