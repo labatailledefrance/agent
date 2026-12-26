@@ -9,7 +9,8 @@ types du projet employés sans être importés (rust-analyzer se tait sur `Type:
 signature d'une fonction qui ne l'est pas (`private_interfaces`), `Default` dérivé ou appelé
 sur un type qui n'en a pas (rust-analyzer se tait sur les traits), types trop complexes
 (`type_complexity`, seuil 250), plus de 7 paramètres (`too_many_arguments`),
-`Some(x).filter(|_| …)` (`some_filter`). Approximatif : un trait importé pour ses méthodes est signalé à tort.
+`Some(x).filter(|_| …)` (`some_filter`). Approximatif : un trait importé pour ses méthodes n'est jugé que s'il est
+dans `METHODES`, sinon il est signalé à tort.
 """
 import pathlib
 import re
@@ -21,6 +22,23 @@ PARAMETRES = 7
 # Type de retour : jusqu'au corps ; un `;` entre crochets donne la longueur d'un tableau.
 RETOUR = re.compile(r"\s*->\s*((?:\[(?:[^\[\]]|\[[^\[\]]*\])*\]|[^{;\[])*?)(?:\bwhere\b|\{|;)", re.S)
 JETON = re.compile(r"\s+|'[A-Za-z_]\w*(?!')|->|::|\w+|.", re.S)
+
+
+# Traits qu'on importe pour leurs méthodes : l'import ne sert que si l'une d'elles est appelée. Sans les noms ambigus
+# (`take` des itérateurs, `write` des messages de Bevy, `read()` sans tampon des lecteurs de messages).
+METHODES = {
+    "Read": r"\.(?:read|read_exact|read_to_end|read_to_string)\([^)]",
+    "Write": r"\.(?:write_all|write_fmt|flush)\(|\b(?:write|writeln)!",
+    "BufRead": r"\.(?:lines|read_line|read_until|fill_buf|consume|split)\(",
+    "Seek": r"\.(?:seek|rewind|stream_position)\(",
+    "FileExt": r"\.(?:read_exact_at|read_at|write_all_at|write_at|seek_read|seek_write)\(",
+    "Hasher": r"\.(?:finish|write|write_u\d+|write_usize)\(",
+    "RunSystemOnce": r"\.run_system_once(?:_with)?\(",
+    "TraceContextExt": r"\.(?:with_span|with_remote_span_context|span|current_with_span|has_active_span)\(",
+    "Tracer": r"\.(?:span_builder|start|start_with_context|build|build_with_context|in_span)\(",
+    "IntoClientRequest": r"\.into_client_request\(",
+    "AddAudioSource": r"\.add_audio_source\b",
+}
 
 
 def git(*args):
@@ -68,7 +86,10 @@ def inutiles(source):
                 continue
             reste = bout[: u.start()] + bout[u.end() :]
             for nom in feuilles(re.sub(r"\s+", " ", u.group(2))):
-                if not re.search(rf"\b{re.escape(nom)}\b", reste):
+                emploi = rf"\b{re.escape(nom)}\b"
+                if nom in METHODES:
+                    emploi += "|" + METHODES[nom]
+                if not re.search(emploi, reste):
                     trouves.add((ou, nom))
     return trouves
 
