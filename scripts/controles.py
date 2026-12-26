@@ -74,18 +74,38 @@ def decouper(texte):
     return [m.strip() for m in morceaux if m.strip()]
 
 
+USE = re.compile(r"^( *)(pub(?:\([^)]*\))? )?use ([^;]+);", re.M)
+
+
+def portee(code, debut):
+    """Bloc entre accolades où se trouve `debut`, le code entier hors de tout bloc : ce que voit un `use` local."""
+    niveau, k = 0, debut
+    while k > 0 and niveau >= 0:
+        k -= 1
+        niveau += {"}": 1, "{": -1}.get(code[k], 0)
+    if niveau >= 0:
+        return 0, len(code)
+    niveau, fin = 1, debut
+    while fin < len(code) and niveau > 0:
+        niveau += {"{": 1, "}": -1}.get(code[fin], 0)
+        fin += 1
+    return k, fin
+
+
 def inutiles(source):
-    """Imports sans usage, d'un côté le code, de l'autre son module d'essais."""
+    """Imports sans usage, d'un côté le code, de l'autre son module d'essais ; un `use` local ne sert que dans son bloc, et
+    un autre `use` du même nom n'est pas un usage."""
     code = re.sub(r"//[^\n]*", "", source)
     essais = re.search(r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))? )?mod \w+ \{", code)
     parties = [(code[: essais.start()], ""), (code[essais.start() :], " (essais)")] if essais else [(code, "")]
     trouves = set()
     for bout, ou in parties:
-        for u in re.finditer(r"^ *(pub(?:\([^)]*\))? )?use ([^;]+);", bout, re.M):
-            if u.group(1):
+        for u in USE.finditer(bout):
+            if u.group(2):
                 continue
-            reste = bout[: u.start()] + bout[u.end() :]
-            for nom in feuilles(re.sub(r"\s+", " ", u.group(2))):
+            debut, fin = portee(bout, u.start()) if u.group(1) else (0, len(bout))
+            reste = USE.sub("", bout[debut : u.start()] + bout[u.end() : fin])
+            for nom in feuilles(re.sub(r"\s+", " ", u.group(3))):
                 emploi = rf"\b{re.escape(nom)}\b"
                 if nom in METHODES:
                     emploi += "|" + METHODES[nom]
@@ -283,6 +303,42 @@ def type_du_parametre(parametre):
     return None
 
 
+def jusqu_a(texte, k, fins):
+    """Où finit ce qui commence en `k` : le premier de `fins` hors de toute parenthèse."""
+    profondeur = 0
+    for i in range(k, min(len(texte), k + 2000)):
+        c = texte[i]
+        if profondeur == 0 and c in fins:
+            return i
+        if c == ">" and texte[i - 1] in "-=":
+            continue
+        profondeur += {"(": 1, "[": 1, "{": 1, "<": 1, ")": -1, "]": -1, "}": -1, ">": -1}.get(c, 0)
+        if profondeur < 0:
+            return i
+    return len(texte)
+
+
+def types_declares(source):
+    """Types écrits hors des signatures : ceux des `let`, des constantes et des champs ; (position, type)."""
+    for m in re.finditer(r"\b(?:let|const|static) (?!fn\b)", source):
+        fin = jusqu_a(source, m.end(), "=;")
+        t = type_du_parametre(source[m.end() : fin])
+        if t:
+            yield m.start(), t
+    for m in re.finditer(r"\bstruct \w+(?:<[^{(;]*>)?\s*\{", source):
+        k = m.end()
+        while k < len(source) and source[k] != "}":
+            fin = jusqu_a(source, k, ",}")
+            champ = re.sub(r'"(?:[^"\\]|\\.)*"', '""', source[k:fin])
+            champ = re.sub(r"#\[(?:[^\[\]]|\[[^\]]*\])*\]", "", champ)
+            t = type_du_parametre(champ)
+            if t:
+                yield k + len(source[k:fin]) - len(source[k:fin].lstrip()), t
+            if fin <= k and source[fin : fin + 1] != ",":
+                break
+            k = fin + 1 if source[fin : fin + 1] == "," else fin
+
+
 def refus(source):
     """Ce que clippy refuserait, hors des imports : (ligne, message)."""
     source = re.sub(r"//[^\n]*", lambda m: " " * len(m.group(0)), source)
@@ -302,8 +358,20 @@ def refus(source):
                     yield ligne, f"{m.group(1)} : type à {score} : {re.sub(r'\s+', ' ', t).strip()[:110]}"
         if len(parametres) > PARAMETRES and "too_many_arguments" not in avant:
             yield ligne, f"{m.group(1)} : {len(parametres)} paramètres"
+    for debut, t in types_declares(source):
+        score = Complexite(t).score
+        # L'exception est sur le type, ou sur la fonction où il est.
+        fonction = max((m.start() for m in re.finditer(r"\n *(?:pub(?:\([^)]*\))? )?fn ", source[:debut])), default=0)
+        exceptions = source[max(0, debut - 200) : debut] + source[max(0, fonction - 200) : fonction]
+        if score > SEUIL_TYPE and "type_complexity" not in exceptions:
+            yield source.count("\n", 0, debut) + 1, f"type à {score} : {re.sub(r'\s+', ' ', t).strip()[:110]}"
     for m in re.finditer(r"\bSome\((?:[^()]|\([^()]*\))*\)\.filter\(\|_\|", source):
         yield source.count("\n", 0, m.start()) + 1, f"some_filter : {m.group(0)[:80]} (préférer then_some)"
+    for m in re.finditer(r"\bchunks_exact(_mut)?\(\d+\)", source):
+        yield source.count("\n", 0, m.start()) + 1, f"{m.group(0)} : préférer as_chunks{m.group(1) or ''}::<N>().0"
+    # `filter` et `find` prêtent leur élément : la fermeture y sert souvent à déréférencer.
+    for m in re.finditer(r"(?<!filter)(?<!find)\((?:move )?\|(\w+)\| ((?:\w+::)*[a-z]\w*)\(\1\)\)", source):
+        yield source.count("\n", 0, m.start()) + 1, f"{m.group(0)} : préférer {m.group(2)} lui-même"
 
 
 def main():

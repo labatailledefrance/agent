@@ -1,2 +1,5 @@
 # Réglages propres à chaque machine (permissions accordées en local)
 settings.local.json
+
+# Python
+__pycache__/
