@@ -8,7 +8,8 @@ Depuis la racine, après `analyse indexer beta1-server` :
 
 Sortie vide : rien à signaler. L'ordre vient des sources (`add_systems`, `configure_sets`), les accès de l'index. Deux
 requêtes que leurs filtres séparent (`With`, `Without`) ne sont pas en conflit. Ne voit pas les systèmes génériques
-(`etat::lus::<M>`), ni les accès exclusifs au monde. Il signale aussi deux systèmes que seuls les points de
+(`etat::lus::<M>`), ni les accès exclusifs au monde. Il lit l'ordre deux fois, sans puis avec le rejeu d'une partie, dont
+les contraintes n'existent qu'au rejeu. Il signale aussi deux systèmes que seuls les points de
 synchronisation de Bevy ordonnent : un ordre dû au hasard, à déclarer.
 """
 
@@ -20,6 +21,8 @@ from collections import defaultdict
 
 DEPOT = "beta1-server"
 CAISSE = "beta1_server"
+# Le rejeu d'une partie remplace le réseau : ses systèmes ne sont branchés qu'avec lui, et leur ordre ne vaut que là.
+REJEU = "src/enregistrement/rejeu.rs"
 PLAN = sys.argv[1] if len(sys.argv) > 1 else "FixedUpdate"
 
 
@@ -195,23 +198,6 @@ for x in table(f"select chemin from v_types where {releve}"):
     connus.add(x["chemin"])
 index = {s["systeme"] for s in table(f"select systeme, planification from v_systemes where {releve}") if s["planification"] == PLAN}
 connus |= index
-for dossier, _, noms in os.walk(os.path.join(DEPOT, "src")):
-    for nom in sorted(noms):
-        if not nom.endswith(".rs"):
-            continue
-        chemin = os.path.relpath(os.path.join(dossier, nom), DEPOT)
-        texte = re.sub(r"//[^\n]*", "", fichier(chemin).texte.split("#[cfg(test)]\nmod tests")[0])
-        for m in re.finditer(r"\b(add_systems|configure_sets)\s*\(", texte):
-            arguments = scinder(texte[m.end() : fermante(texte, m.end() - 1)])
-            if len(arguments) >= 2 and arguments[0] == PLAN:
-                noter(arguments[1], chemin, m.group(1) == "add_systems")
-for n in {n for n, _ in list(suivants)} | {n for v in list(suivants.values()) for n, _ in v}:
-    suivants[(n, 0)].add((n, 1))
-for n in sorted(index - set(branches)):
-    if n.startswith(CAISSE + "::") and n not in {b.split("#")[0] for b in branches}:
-        print(f"branché par un code que ce contrôle ne lit pas : {n}")
-
-
 def atteints(depart):
     vus, pile = set(), [depart]
     while pile:
@@ -222,11 +208,35 @@ def atteints(depart):
     return vus
 
 
-noms_systemes = sorted(n for n, k in branches.items() if k == 1 and n in index)
-apres = {n: {m for m, bout in atteints((n, 1)) if bout == 0} for n in noms_systemes}
-for n in noms_systemes:
-    if n in apres[n]:
-        print(f"cycle d'ordre : {n}")
+def graphe(rejeu):
+    """Pour chaque système branché, ceux qui passent après lui, avec ou sans le rejeu d'une partie."""
+    suivants.clear()
+    branches.clear()
+    for dossier, _, noms in os.walk(os.path.join(DEPOT, "src")):
+        for nom in sorted(noms):
+            if not nom.endswith(".rs"):
+                continue
+            chemin = os.path.relpath(os.path.join(dossier, nom), DEPOT)
+            if chemin == REJEU and not rejeu:
+                continue
+            texte = re.sub(r"//[^\n]*", "", fichier(chemin).texte.split("#[cfg(test)]\nmod tests")[0])
+            for m in re.finditer(r"\b(add_systems|configure_sets)\s*\(", texte):
+                arguments = scinder(texte[m.end() : fermante(texte, m.end() - 1)])
+                if len(arguments) >= 2 and arguments[0] == PLAN:
+                    noter(arguments[1], chemin, m.group(1) == "add_systems")
+    for n in {n for n, _ in list(suivants)} | {n for v in list(suivants.values()) for n, _ in v}:
+        suivants[(n, 0)].add((n, 1))
+    if rejeu:
+        for n in sorted(index - set(branches)):
+            if n.startswith(CAISSE + "::") and n not in {b.split("#")[0] for b in branches}:
+                print(f"branché par un code que ce contrôle ne lit pas : {n}")
+    noms_systemes = sorted(n for n, k in branches.items() if k == 1 and n in index)
+    apres = {n: {m for m, bout in atteints((n, 1)) if bout == 0} for n in noms_systemes}
+    for n in noms_systemes:
+        if n in apres[n]:
+            print(f"cycle d'ordre{' au rejeu' if rejeu else ''} : {n}")
+    return apres
+
 
 LIT, ECRIT = {"lecture", "change", "declencheur"}, {"ecriture"}
 acces = defaultdict(list)
@@ -250,18 +260,18 @@ def separees(p, q):
 
 
 conflits = defaultdict(set)
-voulus = set(noms_systemes)
-for (genre, donnee), v in acces.items():
-    v = [x for x in v if x[0] in voulus]
-    for i, (s, e, p) in enumerate(v):
-        for t, f, q in v[i + 1 :]:
-            # Le rejeu d'une partie remplace le réseau : jamais les deux ensemble.
-            if "::enregistrement::rejeu::" in s + t:
-                continue
-            if s == t or not (e or f) or t in apres[s] or s in apres[t]:
-                continue
-            if genre == "composant" and separees(p, q):
-                continue
-            conflits[tuple(sorted((s, t)))].add(donnee.removeprefix(CAISSE + "::"))
+for apres in (graphe(False), graphe(True)):
+    for (genre, donnee), v in acces.items():
+        v = [x for x in v if x[0] in apres]
+        for i, (s, e, p) in enumerate(v):
+            for t, f, q in v[i + 1 :]:
+                # Le rejeu remplace le réseau : jamais les deux ensemble.
+                if "::enregistrement::rejeu::" in s + t:
+                    continue
+                if s == t or not (e or f) or t in apres[s] or s in apres[t]:
+                    continue
+                if genre == "composant" and separees(p, q):
+                    continue
+                conflits[tuple(sorted((s, t)))].add(donnee.removeprefix(CAISSE + "::"))
 for (s, t), d in sorted(conflits.items()):
     print(f"sans ordre : {s.removeprefix(CAISSE + '::')} et {t.removeprefix(CAISSE + '::')} sur {', '.join(sorted(d))}")
