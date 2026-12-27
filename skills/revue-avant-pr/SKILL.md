@@ -19,6 +19,7 @@ analyse/target/release/analyse revue <dépôt> -o /tmp/revue.md
 
 - les fichiers et fonctions touchés, avec leur taille et le nombre de PR passées sur chaque fichier ;
 - les fonctions touchées au-delà du seuil d'`analyse.toml` ;
+- les fonctions touchées difficiles à lire (complexité cognitive), et ce qu'elles étaient avant la branche : une valeur qui monte est un cas de plus ajouté au lieu d'être extrait ;
 - les **appels directs vers d'autres domaines** depuis les fonctions touchées ;
 - les cycles de modules qui passent par un module touché ;
 - les données d'autres domaines écrites par les systèmes touchés ;

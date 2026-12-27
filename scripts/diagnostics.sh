@@ -2,6 +2,8 @@
 # Erreurs de type d'un dépôt Rust, essais unitaires compris, sans rien compiler : rust-analyzer sur une
 # copie où `#[cfg(test)]` et `#[test]` sont levés (il ignore sinon ce code). Sortie vide : aucune erreur.
 # Ne voit ni les emprunts, ni clippy, ni un trait non satisfait.
+# Pour `analyse`, les scripts de build ne sont pas lancés (DuckDB se compilerait) : ce qu'ils règlent
+# (macros derive, positions de proc-macro2, `bots/`) y paraît faux, seul le reste compte.
 #
 #   .claude/scripts/diagnostics.sh <dépôt> [error|warning|weak]
 set -uo pipefail
@@ -18,8 +20,10 @@ sed -n 's/.*path *= *"\.\.\/\([^"\/]*\)".*/\1/p' "$depot/Cargo.toml" | sort -u |
 done
 grep -rl --include='*.rs' '#\[cfg(test)\]\|#\[test\]' "$copie" |
   xargs -r sed -i 's/#\[cfg(test)\]/#[allow(dead_code)]/; s/#\[test\]/#[allow(dead_code)]/'
+options=()
+grep -q '^name = "libduckdb-sys"' "$copie/Cargo.lock" 2> /dev/null && options=(--disable-build-scripts)
 chaine="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$copie/rust-toolchain.toml")"
 cd "$copie" || exit 2
 CARGO_TARGET_DIR="$depot/target" timeout 590 "$ici/doucement.sh" rustup run "$chaine" \
-  rust-analyzer -q diagnostics . --severity "${2:-error}" > "$cache/$nom.txt" 2>&1
+  rust-analyzer -q diagnostics . "${options[@]}" --severity "${2:-error}" > "$cache/$nom.txt" 2>&1
 grep '^at crate' "$cache/$nom.txt" | sed "s/^at crate [^,]*, file .*$nom\///" | sort -u | cut -c1-420 | head -n 60
