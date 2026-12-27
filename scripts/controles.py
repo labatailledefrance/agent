@@ -107,6 +107,9 @@ def inutiles(source):
             reste = USE.sub("", bout[debut : u.start()] + bout[u.end() : fin])
             for nom in feuilles(re.sub(r"\s+", " ", u.group(3))):
                 emploi = rf"\b{re.escape(nom)}\b"
+                # Un module (`a::b::{self}`) ne sert que devant `::` : une variable du même nom n'est pas un usage.
+                if re.search(rf"\b{re.escape(nom)}::\{{(?:[^{{}}]*,)? *self\b", u.group(3)):
+                    emploi = rf"(?<![\w:.]){re.escape(nom)}::"
                 if nom in METHODES:
                     emploi += "|" + METHODES[nom]
                 if not re.search(emploi, reste):
@@ -326,6 +329,16 @@ def fin_de_parenthese(texte, k):
     return len(texte)
 
 
+def fin_de_bloc(texte, k):
+    """Position de l'accolade qui ferme celle en `k`."""
+    n = 0
+    for i in range(k, len(texte)):
+        n += {"{": 1, "}": -1}.get(texte[i], 0)
+        if n == 0:
+            return i
+    return len(texte)
+
+
 def type_du_parametre(parametre):
     """Ce qui suit le premier `:` hors du motif (`Res(a): Res<A>`)."""
     profondeur = 0
@@ -389,6 +402,18 @@ def refus(source):
                 score = Complexite(t).score
                 if score > SEUIL_TYPE:
                     yield ligne, f"{m.group(1)} : type à {score} : {re.sub(r'\s+', ' ', t).strip()[:110]}"
+        # Un paramètre déjà emprunté, seul à être passé : `f(&x)` au lieu de `f(x)`.
+        ouvre = source.find("{", fin)
+        corps = source[ouvre : fin_de_bloc(source, ouvre)] if 0 <= ouvre < fin + 400 else ""
+        for p in parametres:
+            x = re.fullmatch(r"\s*(\w+): &(?!mut\b).*", p, re.S)
+            if not x or re.search(rf"\blet (?:mut )?{x.group(1)}\b|\|{x.group(1)}\||\b(?:for|if let|while let)\b[^{{;]*\b{x.group(1)}\b[^{{;]*(?:in|=)", corps):
+                continue
+            for e in re.finditer(rf"(?<=[(,] )&{x.group(1)}\)|(?<=\()&{x.group(1)}\)", corps):
+                # `contains(&x)` et ses semblables veulent une référence à l'élément, lui-même une référence.
+                if re.search(r"\.(?:contains|zip|cmp|eq|ne|get|remove|binary_search|total_cmp)\($", corps[: e.start()]):
+                    continue
+                yield source.count("\n", 0, ouvre + e.start()) + 1, f"&{x.group(1)} : déjà une référence"
         if len(parametres) > PARAMETRES and "too_many_arguments" not in avant:
             yield ligne, f"{m.group(1)} : {len(parametres)} paramètres"
     for debut, t in types_declares(source):
@@ -402,6 +427,9 @@ def refus(source):
         yield source.count("\n", 0, m.start()) + 1, f"some_filter : {m.group(0)[:80]} (préférer then_some)"
     for m in re.finditer(r"\bchunks_exact(_mut)?\(\d+\)", source):
         yield source.count("\n", 0, m.start()) + 1, f"{m.group(0)} : préférer as_chunks{m.group(1) or ''}::<N>().0"
+    # Clippy ne le dit que d'un entier non signé, dont il est sûr du type.
+    for m in re.finditer(r"[\w)]+ % (?!2 )\w+ [!=]= 0\b", source):
+        yield source.count("\n", 0, m.start()) + 1, f"{m.group(0)} : is_multiple_of ? (entier non signé)"
     # `filter` et `find` prêtent leur élément : la fermeture y sert souvent à déréférencer.
     for m in re.finditer(r"(?<!filter)(?<!find)\((?:move )?\|(\w+)\| ((?:\w+::)*[a-z]\w*)\(\1\)\)", source):
         yield source.count("\n", 0, m.start()) + 1, f"{m.group(0)} : préférer {m.group(2)} lui-même"
