@@ -383,6 +383,9 @@ def types_declares(source):
             if fin <= k and source[fin : fin + 1] != ",":
                 break
             k = fin + 1 if source[fin : fin + 1] == "," else fin
+    for m in re.finditer(r"\bstruct \w+(?:<[^{(;]*>)?\(", source):
+        for champ in decouper(source[m.end() : fin_de_parenthese(source, m.end() - 1)]):
+            yield m.start(), re.sub(r"^\s*pub(?:\([^)]*\))? ", "", champ)
 
 
 def refus(source):
