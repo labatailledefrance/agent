@@ -262,7 +262,8 @@ def defauts(source, sans):
 
 
 class Complexite:
-    """Score de clippy : 1 par référence, 10 par chemin, tuple ou tableau, multiplié par la profondeur."""
+    """Score de clippy : 1 par référence, 10 par chemin, tuple ou tableau, 20 par `dyn`, 50 par pointeur de fonction ou
+    par `dyn` qui prend une référence, multiplié par la profondeur."""
 
     def __init__(self, texte):
         self.jetons = [j for j in JETON.findall(texte) if not j.isspace()]
@@ -289,7 +290,7 @@ class Complexite:
         self.i += 1
 
     def type(self, n):
-        while (j := self.courant()) is not None and (j in ("mut", "dyn", "const") or j.startswith("'")):
+        while (j := self.courant()) is not None and (j in ("mut", "const") or j.startswith("'")):
             self.i += 1
         if j in ("&", "*"):
             self.score += n
@@ -301,6 +302,19 @@ class Complexite:
         elif j == "impl":
             self.i += 1
             self.chemin(n, False)
+        elif j == "dyn":
+            self.i += 1
+            debut, score = self.i, self.score
+            self.chemin(n, False)
+            if any(x == "&" or (x.startswith("'") and x != "'static") for x in self.jetons[debut : self.i]):
+                self.i, self.score = debut, score + 50 * n
+                self.chemin(n + 1, False)
+            else:
+                self.score += 20 * n
+        elif j == "fn":
+            self.i += 1
+            self.score += 50 * n
+            self.chemin(n + 1, False)
         elif j is not None and re.match(r"\w|::", j):
             self.score += 10 * n
             self.chemin(n, True)
@@ -428,6 +442,10 @@ def refus(source):
             yield source.count("\n", 0, debut) + 1, f"type à {score} : {re.sub(r'\s+', ' ', t).strip()[:110]}"
     for m in re.finditer(r"\bSome\((?:[^()]|\([^()]*\))*\)\.filter\(\|_\|", source):
         yield source.count("\n", 0, m.start()) + 1, f"some_filter : {m.group(0)[:80]} (préférer then_some)"
+    # Un champ donné juste après `default()`, sans que sa valeur lise la variable.
+    for m in re.finditer(r"\blet mut (\w+)(?:: [^=;]+)? = (?:\w+::)*default\(\);\s*\1\.\w+ = ([^;]*);", source):
+        if not re.search(rf"\b{m.group(1)}\b", m.group(2)):
+            yield source.count("\n", 0, m.start()) + 1, f"{m.group(1)} : champ donné après default() (préférer .. default())"
     for m in re.finditer(r"\bchunks_exact(_mut)?\(\d+\)", source):
         yield source.count("\n", 0, m.start()) + 1, f"{m.group(0)} : préférer as_chunks{m.group(1) or ''}::<N>().0"
     # Clippy ne le dit que d'un entier non signé, dont il est sûr du type.
