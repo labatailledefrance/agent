@@ -9,7 +9,8 @@ types du projet employés sans être importés (rust-analyzer se tait sur `Type:
 signature d'une fonction qui ne l'est pas (`private_interfaces`), `Default` dérivé ou appelé
 sur un type qui n'en a pas (rust-analyzer se tait sur les traits), types trop complexes
 (`type_complexity`, seuil 250), plus de 7 paramètres (`too_many_arguments`),
-`Some(x).filter(|_| …)` (`some_filter`). Approximatif : un trait importé pour ses méthodes n'est jugé que s'il est
+`Some(x).filter(|_| …)` (`some_filter`), `c.then(|| …)` sans rien à différer (`unnecessary_lazy_evaluations`).
+Approximatif : un trait importé pour ses méthodes n'est jugé que s'il est
 dans `METHODES`, sinon il est signalé à tort.
 """
 import pathlib
@@ -442,6 +443,12 @@ def refus(source):
             yield source.count("\n", 0, debut) + 1, f"type à {score} : {re.sub(r'\s+', ' ', t).strip()[:110]}"
     for m in re.finditer(r"\bSome\((?:[^()]|\([^()]*\))*\)\.filter\(\|_\|", source):
         yield source.count("\n", 0, m.start()) + 1, f"some_filter : {m.group(0)[:80]} (préférer then_some)"
+    # Une fermeture sans appel, indice, division ni conversion. Des entiers qui pourraient déborder la gardent, et les
+    # types ne se voient pas d'ici : avec un calcul, seuls un champ ou un littéral flottant disent qu'il n'y en a pas.
+    for m in re.finditer(r"\.then\(\|\| ([^()\[\]{}/%!?\"]+)\)", source):
+        e = m.group(1)
+        if not re.search(r"<<|>>|\bas\b", e) and (not re.search(r" [-+*] ", e) or re.search(r"\w\.\w", e)):
+            yield source.count("\n", 0, m.start()) + 1, f"then(|| {e[:80]}) : préférer then_some"
     # Un champ donné juste après `default()`, sans que sa valeur lise la variable.
     for m in re.finditer(r"\blet mut (\w+)(?:: [^=;]+)? = (?:\w+::)*default\(\);\s*\1\.\w+ = ([^;]*);", source):
         if not re.search(rf"\b{m.group(1)}\b", m.group(2)):
