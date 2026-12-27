@@ -115,7 +115,9 @@ def inutiles(source):
 
 
 DEFINITION = re.compile(r"\b(?:struct|enum|trait|type|union|const|static) ([A-Z]\w*)")
-EMPLOI = re.compile(r"(?<![\w:.])([A-Z]\w*)(?=\s*::)|(?:(?<!:):|&|<|->)\s*(?:mut |'\w+ )*([A-Z]\w*)\b(?!\s*=)")
+EMPLOI = re.compile(
+    r"(?<![\w:.])([A-Z]\w*)(?=\s*::)|(?:(?<!:):|&|<|->)\s*(?:mut |'\w+ )*([A-Z]\w*)\b(?!\s*=)|[(\[=]\s*([A-Z]\w*)(?=\s*\{)"
+)
 
 
 def definis():
@@ -168,7 +170,7 @@ def inconnus(fichier, source, projet):
             break
         if rang == 0 and globs:
             connus |= herites(fichier)
-        employes = {a or b for a, b in EMPLOI.findall(bout)}
+        employes = {next(filter(None, noms)) for noms in EMPLOI.findall(bout)}
         trouves |= {n for n in employes if n in projet and n not in connus}
     return trouves
 
