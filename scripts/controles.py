@@ -4,6 +4,7 @@
     cd <dépôt> && python3 ../.claude/scripts/controles.py [base]     # base : origin/main par défaut
 
 Sur les fichiers `.rs` changés depuis la base : imports qui ne servent pas (hors de leur module d'essais compris),
+noms importés deux fois, variables locales qui ne servent pas,
 types du projet employés sans être importés (rust-analyzer se tait sur `Type::Variante`), modules de même
 (`module::fonction()`), types privés dans la
 signature d'une fonction qui ne l'est pas (`private_interfaces`), `Default` dérivé ou appelé
@@ -93,14 +94,50 @@ def portee(code, debut):
     return k, fin
 
 
+def parties(source):
+    """Le code et son module d'essais, sans commentaires, et comment les nommer."""
+    code = re.sub(r"//[^\n]*", "", source)
+    essais = re.search(r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))? )?mod \w+ \{", code)
+    return [(code[: essais.start()], ""), (code[essais.start() :], " (essais)")] if essais else [(code, "")]
+
+
+def doubles(source):
+    """Types importés deux fois, ou importés et définis, dans un même module (E0252, E0255) ; un `use` ou une définition
+    sous `#[cfg]` peut avoir son double."""
+    trouves = set()
+    for bout, ou in parties(source):
+        marge = "    " if ou else ""
+        # Les attributs juste au-dessus d'un élément.
+        conditionnel = lambda debut: "#[cfg" in re.search(r"(?:^ *#\[[^\n]*\]\n)*\Z", bout[:debut], re.M).group()
+        importes = [
+            nom
+            for u in USE.finditer(bout)
+            if u.group(1) == marge and not conditionnel(u.start())
+            for nom in feuilles(re.sub(r"\s+", " ", u.group(3)))
+        ]
+        definition = rf"^{marge}(?:pub(?:\([^)]*\))? )?(?:struct|enum|trait|type|const|static) ([A-Z]\w*)"
+        definis = {d.group(1) for d in re.finditer(definition, bout, re.M) if not conditionnel(d.start())}
+        noms = [nom for nom in [*importes, *definis] if nom[0].isupper()]
+        trouves |= {(ou, nom) for nom in noms if noms.count(nom) > 1}
+    return trouves
+
+
+def oubliees(source):
+    """Variables d'une fonction que rien ne relit (`unused_variables`) : souvent ce que laisse une extraction."""
+    code = re.sub(r"//[^\n]*", "", source)
+    trouves = set()
+    for f in re.finditer(r"^( *)(?:pub(?:\([^)]*\))? )?(?:const )?fn (\w+)[\s\S]*?^\1\}", code, re.M):
+        for v in re.finditer(r"\blet (?:mut )?([a-z]\w*)(?:: [^=;]+)? = ", f.group()):
+            if not re.search(rf"\b{v.group(1)}\b", f.group()[v.end() :]):
+                trouves.add((f.group(2), v.group(1)))
+    return trouves
+
+
 def inutiles(source):
     """Imports sans usage, d'un côté le code, de l'autre son module d'essais ; un `use` local ne sert que dans son bloc, et
     un autre `use` du même nom n'est pas un usage."""
-    code = re.sub(r"//[^\n]*", "", source)
-    essais = re.search(r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))? )?mod \w+ \{", code)
-    parties = [(code[: essais.start()], ""), (code[essais.start() :], " (essais)")] if essais else [(code, "")]
     trouves = set()
-    for bout, ou in parties:
+    for bout, ou in parties(source):
         for u in USE.finditer(bout):
             if u.group(2):
                 continue
@@ -473,6 +510,10 @@ def main():
         ancienne = git("show", f"{base}:{nom}")
         for ou, importe in sorted(inutiles(source) - inutiles(ancienne)):
             print(f"{nom}{ou} : import inutile ? {importe}")
+        for fonction, variable in sorted(oubliees(source) - oubliees(ancienne)):
+            print(f"{nom} : {fonction}, variable inutile ? {variable}")
+        for ou, importe in sorted(doubles(source) - doubles(ancienne)):
+            print(f"{nom}{ou} : nom pris deux fois : {importe}")
         fichier = pathlib.Path(nom)
         for inconnu in sorted(inconnus(fichier, source, projet) - inconnus(fichier, ancienne, projet)):
             print(f"{nom} : type jamais importé ? {inconnu}")
