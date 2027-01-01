@@ -26,4 +26,9 @@ chaine="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$copie/rust-toolchain.toml")"
 cd "$copie" || exit 2
 CARGO_TARGET_DIR="$depot/target" timeout 590 "$ici/doucement.sh" rustup run "$chaine" \
   rust-analyzer -q diagnostics . "${options[@]}" --severity "${2:-error}" > "$cache/$nom.txt" 2>&1
+# Sans les dépendances, tout ce qui en vient paraît faux et le reste passe inaperçu : le dire d'abord.
+if grep -q 'cargo metadata. failed' "$cache/$nom.txt"; then
+  echo "DÉPENDANCES NON RÉSOLUES, le reste ne prouve rien :"
+  grep -m1 -A4 'cargo metadata. failed' "$cache/$nom.txt" | cut -c1-420
+fi
 grep '^at crate' "$cache/$nom.txt" | sed "s/^at crate [^,]*, file .*$nom\///" | sort -u | cut -c1-420 | head -n 60
